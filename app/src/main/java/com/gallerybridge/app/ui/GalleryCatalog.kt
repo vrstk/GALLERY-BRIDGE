@@ -67,7 +67,7 @@ internal fun GalleryCatalog(
     var modelCountSort by rememberSaveable { mutableStateOf(false) }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current.applicationContext
-    var favorites by remember(context) { mutableStateOf(CatalogFavorites.load(context)) }
+    var favorites by remember(context, backupStatus) { mutableStateOf(CatalogFavorites.load(context)) }
     var favoriteError by remember { mutableStateOf("") }
     var chosenModel by selectedModel
     val publicationsScroll = rememberLazyListState()
@@ -280,14 +280,14 @@ internal fun GalleryCatalog(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (showBackupTools) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onExport, enabled = entries.isNotEmpty() || historyCount > 0) {
+                        OutlinedButton(onClick = onExport, enabled = entries.isNotEmpty() || historyCount > 0 || favorites.isNotEmpty()) {
                             Text("Сохранить копию")
                         }
                         OutlinedButton(onClick = onImport) { Text("Восстановить") }
                     }
                     Text(
-                        "Копия: каталог, до 40 записей истории и тема. " +
-                            "Без паролей, очередей, избранных моделей и фотографий. Храните JSON в защищённом месте.",
+                        "Копия: каталог, до 40 записей истории, избранные модели и тема. " +
+                            "Без паролей, очередей и фотографий. Храните JSON в защищённом месте.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

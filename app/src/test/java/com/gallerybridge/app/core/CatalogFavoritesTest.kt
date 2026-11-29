@@ -23,6 +23,20 @@ class CatalogFavoritesTest {
         }
     }
 
+    @Test fun importsOnlyMissingLabelsWithoutEviction() {
+        val local = setOf("alpha")
+        val incoming = setOf("alpha", "beta")
+        val merged = CatalogFavorites.plan(local, incoming)
+        assertEquals(setOf("alpha", "beta"), merged.keys)
+        assertEquals(1, merged.added)
+        assertEquals(0, CatalogFavorites.plan(merged.keys, incoming).added)
+        assertEquals(local, CatalogFavorites.plan(local, emptySet()).keys)
+        val full = (1..CatalogFavorites.LIMIT).map { "model $it" }.toSet()
+        val overflow = CatalogFavorites.plan(full, incoming)
+        assertEquals(full, overflow.keys)
+        assertEquals(2, overflow.noSpace)
+    }
+
     @Test fun fullFavoritesNeverEvictExistingLabels() {
         val full = (1..CatalogFavorites.LIMIT).map { "model $it" }.toSet()
         assertThrows(IllegalArgumentException::class.java) {

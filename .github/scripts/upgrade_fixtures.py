@@ -81,6 +81,12 @@ def write_fixtures(directory):
         ET.SubElement(updater, "long", name=name, value=str(UPDATED_AT))
     ET.ElementTree(updater).write(directory / "gallery_bridge_updater.xml", encoding="utf-8", xml_declaration=True)
 
+    favorites = ET.Element("map")
+    labels = ET.SubElement(favorites, "set", name="keys")
+    ET.SubElement(labels, "string").text = "upgrade qa model"
+    ET.ElementTree(favorites).write(directory / "gallery_bridge_model_favorites_v1.xml",
+                                   encoding="utf-8", xml_declaration=True)
+
     for filename, (name, data) in DATASETS.items():
         prefs = ET.Element("map")
         ET.SubElement(prefs, "string", name=name).text = json.dumps(data, ensure_ascii=False)
@@ -110,6 +116,10 @@ def verify_fixtures(directory, after_launch):
     for filename, (name, data) in DATASETS.items():
         stored = read_prefs(filename).findtext(f"./string[@name='{name}']")
         check(json.loads(stored) if stored else None, data, filename)
+
+    favorites = read_prefs("gallery_bridge_model_favorites_v1.xml")
+    check(sorted(node.text for node in favorites.findall("./set[@name='keys']/string")),
+          ["upgrade qa model"], "model favorites")
 
     updater = read_prefs("gallery_bridge_updater.xml")
     automatic = updater.find("./boolean[@name='automatic']")

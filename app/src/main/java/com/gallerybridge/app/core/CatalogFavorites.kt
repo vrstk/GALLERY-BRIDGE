@@ -19,6 +19,26 @@ internal object CatalogFavorites {
         return before + key
     }
 
+    data class MergePlan(val keys: Set<String>, val added: Int, val noSpace: Int)
+
+    fun plan(current: Set<String>, incoming: Set<String>): MergePlan {
+        require(incoming.size <= LIMIT && incoming.all(::canFavorite)) {
+            "Некорректное избранное"
+        }
+        val missing = (incoming - current).sorted()
+        val added = missing.take((LIMIT - current.size).coerceAtLeast(0))
+        return MergePlan(current + added, added.size, missing.size - added.size)
+    }
+
+    @Synchronized fun importMissing(context: Context, incoming: Set<String>): MergePlan {
+        val current = load(context)
+        val planned = plan(current, incoming)
+        if (planned.added > 0) check(prefs(context).edit().putStringSet(KEY, planned.keys).commit()) {
+            "Не удалось восстановить избранное."
+        }
+        return planned
+    }
+
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

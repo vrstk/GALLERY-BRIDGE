@@ -360,12 +360,13 @@ class MainActivity : ComponentActivity() {
             catalogBackupStatus = try {
                 val current = GalleryCatalogStore.load(this)
                 val previousHistory = HistoryStore.load(this)
-                val body = GalleryPortableBackup.export(current, previousHistory, dark)
+                val favorites = CatalogFavorites.load(this)
+                val body = GalleryPortableBackup.export(current, previousHistory, dark, favorites)
                 contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use {
                     it.write(body)
                     it.flush()
                 } ?: throw IOException("Не удалось открыть файл для записи")
-                "Сохранено галерей: ${current.size}; записей истории: ${previousHistory.size}."
+                "Сохранено галерей: ${current.size}; записей истории: ${previousHistory.size}; избранных: ${favorites.size}."
             } catch (e: Exception) {
                 "Не удалось экспортировать каталог: ${e.message}"
             }
@@ -384,13 +385,15 @@ class MainActivity : ComponentActivity() {
                 }
                 val galleries = GalleryCatalogBackup.plan(GalleryCatalogStore.load(this), restored.galleries)
                 val transfers = PortableHistoryBackup.plan(HistoryStore.load(this), restored.history)
-                if (galleries.added == 0 && transfers.added == 0 &&
+                val favorites = CatalogFavorites.plan(CatalogFavorites.load(this), restored.favorites)
+                if (galleries.added == 0 && transfers.added == 0 && favorites.added == 0 &&
+                    favorites.noSpace == 0 &&
                     (restored.darkTheme == null || restored.darkTheme == dark)) {
                     "Новых данных нет. Галерей уже есть: ${galleries.alreadyPresent}; " +
                         "записей истории: ${transfers.alreadyPresent}."
                 } else {
                     pendingCatalogImport = restored
-                    "Новых галерей: ${galleries.added}; записей истории: ${transfers.added}."
+                    "Новых галерей: ${galleries.added}; записей истории: ${transfers.added}; избранных: ${favorites.added}."
                 }
             } catch (e: Exception) {
                 pendingCatalogImport = null
@@ -1698,6 +1701,7 @@ class MainActivity : ComponentActivity() {
             val historyPlan = remember(staged, history) {
                 PortableHistoryBackup.plan(history, staged.history)
             }
+            val favoritePlan = CatalogFavorites.plan(CatalogFavorites.load(this@MainActivity), staged.favorites)
             AlertDialog(
                 onDismissRequest = { pendingCatalogImport = null },
                 title = { Text("Восстановить данные?") },
@@ -1705,7 +1709,8 @@ class MainActivity : ComponentActivity() {
                     Text(
                         "Галерей: ${galleriesPlan.added} новых, ${galleriesPlan.alreadyPresent} совпадений. " +
                             "История: ${historyPlan.added} новых записей, ${historyPlan.alreadyPresent} совпадений. " +
-                            "Не поместилось: ${galleriesPlan.noSpace + historyPlan.noSpace}. " +
+                            "Избранные модели: ${favoritePlan.added} новых отметок. " +
+                            "Не поместилось: ${galleriesPlan.noSpace + historyPlan.noSpace + favoritePlan.noSpace}. " +
                             "Тема: " + when (staged.darkTheme) {
                                 true -> "тёмная"
                                 false -> "светлая"
@@ -1721,15 +1726,16 @@ class MainActivity : ComponentActivity() {
                             history = HistoryStore.load(this@MainActivity)
                             val importedGalleries = GalleryCatalogStore.importMissing(this@MainActivity, staged.galleries)
                             catalog = GalleryCatalogStore.load(this@MainActivity)
+                            val importedFavorites = CatalogFavorites.importMissing(this@MainActivity, staged.favorites)
                             staged.darkTheme?.let(::setDarkTheme)
                             "Восстановлено галерей: ${importedGalleries.added}; " +
-                                "записей истории: ${importedHistory.added}. " +
-                                "Не поместилось: ${importedGalleries.noSpace + importedHistory.noSpace}."
+                                "записей истории: ${importedHistory.added}; избранных: ${importedFavorites.added}. " +
+                                "Не поместилось: ${importedGalleries.noSpace + importedHistory.noSpace + importedFavorites.noSpace}."
                         } catch (e: Exception) {
                             history = HistoryStore.load(this@MainActivity)
                             catalog = GalleryCatalogStore.load(this@MainActivity)
                             "Импорт завершился с ошибкой: ${e.message}. " +
-                                "Проверьте каталог и историю: часть записей могла сохраниться."
+                                "Проверьте каталог, историю и избранное: часть записей могла сохраниться."
                         }
                         pendingCatalogImport = null
                     }) { Text("Восстановить") }

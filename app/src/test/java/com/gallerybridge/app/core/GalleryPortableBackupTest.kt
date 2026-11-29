@@ -21,6 +21,34 @@ class GalleryPortableBackupTest {
         assertFalse(backup.contains("account"))
     }
 
+    @Test fun versionTwoIncludesFavoritesInChecksum() {
+        val favorites = setOf("alpha", "beta")
+        val backup = GalleryPortableBackup.export(listOf(gallery), listOf(transfer), true, favorites)
+        assertEquals(favorites, GalleryPortableBackup.parse(backup).favorites)
+        val altered = JSONObject(backup)
+        altered.getJSONObject("payload").getJSONArray("favorites").put(0, "gamma")
+        assertThrows(IllegalArgumentException::class.java) {
+            GalleryPortableBackup.parse(altered.toString())
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            GalleryPortableBackup.export(emptyList(), emptyList(), true, setOf(" Alpha "))
+        }
+    }
+
+    @Test fun versionOneBackupStillRestoresWithoutFavorites() {
+        val catalog = JSONObject(GalleryCatalogBackup.export(listOf(gallery)))
+        val history = PortableHistoryBackup.encode(listOf(transfer))
+        val data = "gallery-bridge-portable|1\n" +
+            catalog.getJSONArray("galleries").toString() + "\n" + history.toString() + "\nfalse"
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(data.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val legacy = JSONObject().put("format", "gallery-bridge-portable").put("version", 1)
+            .put("payload", JSONObject().put("catalog", catalog).put("history", history).put("darkTheme", false))
+            .put("sha256", hash)
+        assertEquals(GalleryPortableBackup.Payload(listOf(gallery), listOf(transfer), false),
+            GalleryPortableBackup.parse(legacy.toString()))
+    }
+
     @Test fun oldCatalogOnlyFileCanStillBeImported() {
         val older = GalleryCatalogBackup.export(listOf(gallery))
         assertEquals(GalleryPortableBackup.Payload(listOf(gallery), emptyList(), null),
