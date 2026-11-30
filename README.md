@@ -1,5 +1,8 @@
 # GALLERY BRIDGE
 
+[**by VRSTK**](https://github.com/vrstk) · [vrstk.ru](https://vrstk.ru)
+
+
 Android-приложение на Kotlin / Jetpack Compose для ручного переноса разрешённых фотографий и видео по HTTPS-ссылке в Google Drive или Mail Cloud (WebDAV).
 
 ## Текущий статус
