@@ -48,6 +48,28 @@ class GalleryCatalogStatusTest {
         compose.onNodeWithText("Сохранена ссылка").assertIsDisplayed()
     }
 
+    @Test fun localSourceFilterCanBeSelectedAndClearedWithoutOpeningRecords() {
+        val first = CatalogGallery("https://example.com/gallery/a", "Model A", "Photo A", "", 2L)
+        val second = CatalogGallery("https://example.org/gallery/b", "Model B", "Photo B", "", 1L)
+        var opened = 0
+        compose.setContent {
+            MaterialTheme {
+                GalleryCatalog(entries = listOf(first, second), queue = null,
+                    onQueue = {}, onBatchReview = {}, onOpen = { opened++ },
+                    onRemove = {}, onEdit = { _, _ -> true },
+                    onExport = {}, onImport = {}, backupStatus = "", historyCount = 0)
+            }
+        }
+        compose.onNodeWithText("Фильтры").performClick()
+        compose.onNodeWithTag("catalog-source-picker").performScrollTo().performClick()
+        compose.onNodeWithTag("catalog-source:example.org").performClick()
+        compose.onNodeWithText("Photo B").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Photo A").assertDoesNotExist()
+        compose.onNodeWithTag("catalog-source-clear").performScrollTo().performClick()
+        compose.onNodeWithText("Photo A").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertTrue(opened == 0) }
+    }
+
     @Test fun overflowKeepsDestructiveActionBehindConfirmation() {
         val entry = CatalogGallery("https://example.com/gallery/one", "Модель",
             "Съёмка", "", 1L)

@@ -36,6 +36,7 @@ import com.gallerybridge.app.core.GalleryCatalogFilter
 import com.gallerybridge.app.core.GalleryCatalogProgress
 import com.gallerybridge.app.core.GalleryCatalogModels
 import com.gallerybridge.app.core.CatalogFavorites
+import com.gallerybridge.app.core.CatalogSourceIndex
 import com.gallerybridge.app.transfer.QueueStore
 import com.gallerybridge.app.core.GalleryFields
 import com.gallerybridge.app.core.GalleryKeys
@@ -66,6 +67,13 @@ internal fun GalleryCatalog(
     var browseModels by rememberSaveable { mutableStateOf(false) }
     var modelCountSort by rememberSaveable { mutableStateOf(false) }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var selectedSource by rememberSaveable { mutableStateOf("") }
+    var showSourcePicker by remember { mutableStateOf(false) }
+    val sources = remember(entries) { CatalogSourceIndex.sources(entries) }
+    LaunchedEffect(sources, selectedSource) {
+        if (selectedSource.isNotEmpty() && sources.none { it.host == selectedSource })
+            selectedSource = ""
+    }
     val context = LocalContext.current.applicationContext
     var favorites by remember(context, backupStatus) { mutableStateOf(CatalogFavorites.load(context)) }
     var favoriteError by remember { mutableStateOf("") }
@@ -106,9 +114,10 @@ internal fun GalleryCatalog(
     val query = if (inModel) modelQuery else catalogQuery
     val updateQuery: (String) -> Unit = { if (inModel) modelQuery = it else catalogQuery = it }
     val filtered = remember(scopeEntries, statuses, query, alphabetic, activeStatusFilter,
-        showModelIndex, favoritesOnly, favorites) {
+        showModelIndex, favoritesOnly, favorites, selectedSource) {
         GalleryCatalogFilter.apply(scopeEntries, query, alphabetic, false).filter { entry ->
-            (!showModelIndex || !favoritesOnly || GalleryCatalogModels.key(entry.model) in favorites) &&
+            CatalogSourceIndex.matches(entry, selectedSource) &&
+                (!showModelIndex || !favoritesOnly || GalleryCatalogModels.key(entry.model) in favorites) &&
                 statuses[entry.url]?.let {
                     GalleryCatalogProgress.matches(entry, it, activeStatusFilter)
                 } == true
@@ -145,6 +154,41 @@ internal fun GalleryCatalog(
     }
     val errorCount = remember(scopeEntries, statuses) {
         scopeEntries.count { statuses[it.url]?.hasErrors == true }
+    }
+
+    if (showSourcePicker) {
+        AlertDialog(
+            onDismissRequest = { showSourcePicker = false },
+            title = { Text("Источники каталога") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    item(key = "all") {
+                        TextButton(onClick = {
+                            selectedSource = ""
+                            showSourcePicker = false
+                        }) { Text("Все источники") }
+                    }
+                    items(sources, key = { it.host }) { source ->
+                        TextButton(
+                            onClick = {
+                                selectedSource = source.host
+                                showSourcePicker = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                                .testTag("catalog-source:" + source.host)
+                        ) {
+                            Text("${source.host} · ${source.count}",
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (selectedSource == source.host) Text("✓")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSourcePicker = false }) { Text("Закрыть") }
+            }
+        )
     }
 
     LazyColumn(
@@ -236,7 +280,8 @@ internal fun GalleryCatalog(
         item(key = "tools") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                 TextButton(onClick = { showFilters = !showFilters }) {
-                    Text(if (showFilters) "Скрыть фильтры" else "Фильтры")
+                    Text(if (showFilters) "Скрыть фильтры" else if (selectedSource.isNotEmpty())
+                        "Фильтры · источник" else "Фильтры")
                 }
                 if (entries.isNotEmpty()) {
                     TextButton(onClick = { showBatchTools = !showBatchTools }) {
@@ -274,6 +319,22 @@ internal fun GalleryCatalog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+        if ((showFilters && sources.size > 1) || selectedSource.isNotEmpty()) item(key = "source-filter") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { showSourcePicker = true },
+                    modifier = Modifier.weight(1f).testTag("catalog-source-picker")
+                ) {
+                    Text(if (selectedSource.isEmpty()) "Все источники"
+                        else "Источник: $selectedSource",
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (selectedSource.isNotEmpty()) TextButton(
+                    onClick = { selectedSource = "" },
+                    modifier = Modifier.testTag("catalog-source-clear")
+                ) { Text("Сброс") }
             }
         }
         if (showBackupTools || backupStatus.isNotBlank()) item(key = "backup") {
@@ -336,6 +397,7 @@ internal fun GalleryCatalog(
                         alphabetic = false
                         modelCountSort = false
                         favoritesOnly = false
+                        selectedSource = ""
                         statusFilter = GalleryCatalogProgress.Filter.ALL.name
                     }) { Text("Сбросить фильтры") }
                 }
