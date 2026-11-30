@@ -57,12 +57,18 @@ object GalleryCatalogBackup {
     fun plan(current: List<CatalogGallery>, incoming: List<CatalogGallery>): Plan {
         val existingUrls = current.mapTo(HashSet()) { GalleryKeys.canonical(it.url) }
         val existingIds = current.mapTo(HashSet()) { GalleryCatalogStore.identity(it) }
-        val unique = mutableSetOf<String>()
-        val missing = incoming.filter {
-            val canonical = GalleryKeys.canonical(it.url)
-            canonical != null && canonical !in existingUrls &&
-                GalleryCatalogStore.identity(it) !in existingIds &&
-                unique.add(GalleryCatalogStore.identity(it))
+        // Track both keys for accepted incoming rows too. Two rows can have
+        // different source IDs but share a canonical URL, or vice versa.
+        val missing = incoming.filter { entry ->
+            val canonical = GalleryKeys.canonical(entry.url)
+            val identity = GalleryCatalogStore.identity(entry)
+            if (canonical == null || canonical in existingUrls || identity in existingIds) {
+                false
+            } else {
+                existingUrls.add(canonical)
+                existingIds.add(identity)
+                true
+            }
         }
         val free = (GalleryCatalogStore.LIMIT - current.size).coerceAtLeast(0)
         val added = missing.take(free)

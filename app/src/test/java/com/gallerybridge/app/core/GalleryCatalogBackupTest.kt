@@ -39,6 +39,29 @@ class GalleryCatalogBackupTest {
         assertEquals(second, plan.records.first { it.url == second.url })
     }
 
+    @Test fun incomingRowsWithDifferentSourceIdsCannotDuplicateCanonicalUrl() {
+        val a = first.copy(source = "example", sourceId = "1")
+        val b = a.copy(url = "https://EXAMPLE.com/a/", sourceId = "2", title = "Other")
+        val plan = GalleryCatalogBackup.plan(emptyList(), listOf(a, b))
+        assertEquals(1, plan.added)
+        assertEquals(1, plan.alreadyPresent)
+        assertEquals(listOf(a), plan.records)
+        assertEquals(0, GalleryCatalogBackup.plan(plan.records, listOf(a, b)).added)
+        assertEquals(plan.records,
+            GalleryCatalogBackup.parse(GalleryCatalogBackup.export(plan.records)))
+    }
+
+    @Test fun incomingRowsWithSameScopedIdCannotDuplicatePublication() {
+        val a = first.copy(source = "example", sourceId = "1")
+        val b = a.copy(url = second.url, title = "Other")
+        val c = second.copy(url = "https://example.org/c", source = "other", sourceId = "1")
+        val plan = GalleryCatalogBackup.plan(emptyList(), listOf(a, b, c))
+        assertEquals(2, plan.added)
+        assertEquals(1, plan.alreadyPresent)
+        assertEquals(listOf(a, c), plan.records)
+        assertEquals(0, GalleryCatalogBackup.plan(plan.records, listOf(a, b, c)).added)
+    }
+
     @Test fun fullCatalogNeverDropsLocalRecords() {
         val full = (0 until GalleryCatalogStore.LIMIT).map { n ->
             first.copy(url = "https://example.com/$n", updatedAt = n.toLong())
