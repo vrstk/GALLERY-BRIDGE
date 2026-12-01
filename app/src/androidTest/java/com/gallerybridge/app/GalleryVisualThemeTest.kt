@@ -99,6 +99,8 @@ class GalleryVisualThemeTest {
         compose.onNodeWithText("Галереи").assertIsDisplayed()
         compose.onNodeWithText("Загрузки").assertIsDisplayed()
         compose.onNodeWithText("Хранилища").assertIsDisplayed()
+        compose.onNodeWithTag("nav-library").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(GalleryPage.LIBRARY, page.value) }
         compose.onNodeWithTag("nav-downloads").performClick()
         compose.onNodeWithContentDescription("Открыть очередь").performClick()
         compose.onNodeWithText("Очередь загрузок").assertIsDisplayed()

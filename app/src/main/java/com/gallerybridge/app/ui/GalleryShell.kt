@@ -42,12 +42,13 @@ internal enum class GalleryPage(val label: String, val title: String = label) {
     DOWNLOADS("Загрузки"),
     QUEUE("Очередь", "Очередь загрузок"),
     HISTORY("История", "История загрузок"),
-    SETTINGS("Хранилища", "Настройки")
+    SETTINGS("Хранилища", "Настройки"),
+    LIBRARY("Медиатека")
 }
 
 // Queue and History remain separate pages, accessible from the Downloads toolbar.
 private val NavigationPages = listOf(
-    GalleryPage.HOME, GalleryPage.CATALOG, GalleryPage.DOWNLOADS, GalleryPage.SETTINGS
+    GalleryPage.HOME, GalleryPage.CATALOG, GalleryPage.LIBRARY, GalleryPage.DOWNLOADS, GalleryPage.SETTINGS
 )
 internal val GalleryContentWidth = 640.dp
 
@@ -267,6 +268,7 @@ private fun GalleryNavigationIcon(
         GalleryPage.CATALOG -> NavigationIcon(
             R.drawable.ic_galleries, modifier.testTag("nav-galleries-icon")
         )
+        GalleryPage.LIBRARY -> NavigationIcon(R.drawable.ic_folder, modifier)
         GalleryPage.DOWNLOADS -> NavigationIcon(R.drawable.ic_download, modifier)
         GalleryPage.SETTINGS -> Icon(Icons.Outlined.Settings, null, modifier)
         GalleryPage.QUEUE, GalleryPage.HISTORY -> Unit

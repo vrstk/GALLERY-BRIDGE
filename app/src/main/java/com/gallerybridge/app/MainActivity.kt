@@ -1697,6 +1697,12 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+                GalleryPage.LIBRARY -> LibraryPage(
+                    treeUri = treeUri, treeName = treeName, folderReady = folderPermissionReady,
+                    mailRoot = mailRoot, email = email, password = password,
+                    onFolderSettings = { openSettings("Папка Android") },
+                    onMailSettings = { openSettings("Mail WebDAV") }
+                )
                 GalleryPage.DOWNLOADS -> DownloadsPage(searchAllowed, startSearch)
                 GalleryPage.QUEUE -> GalleryPageColumn { QueuePage() }
                 GalleryPage.HISTORY -> GalleryPageColumn { HistoryPage() }

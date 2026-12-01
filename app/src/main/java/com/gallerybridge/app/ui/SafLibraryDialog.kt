@@ -1,5 +1,6 @@
 package com.gallerybridge.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,7 +34,8 @@ import com.gallerybridge.app.network.SafLibraryReader
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun SafLibraryDialog(rawTree: String, rootName: String, onClose: () -> Unit) {
+internal fun SafLibraryDialog(rawTree: String, rootName: String, onClose: () -> Unit,
+    embedded: Boolean = false) {
     val context = LocalContext.current.applicationContext
     key(rawTree) {
         LibraryBrowserDialog(rootName, onClose,
@@ -45,12 +47,13 @@ internal fun SafLibraryDialog(rawTree: String, rootName: String, onClose: () -> 
                 ImageRequest.Builder(context).data(SafLibraryReader.photoUri(rawTree, entry))
                     .size(256, 256).diskCachePolicy(CachePolicy.DISABLED)
                     .memoryCachePolicy(CachePolicy.DISABLED).build()
-            })
+            }, embedded = embedded)
     }
 }
 
 @Composable
-internal fun MailLibraryDialog(root: String, email: String, password: String, onClose: () -> Unit) {
+internal fun MailLibraryDialog(root: String, email: String, password: String, onClose: () -> Unit,
+    embedded: Boolean = false) {
     val context = LocalContext.current.applicationContext
     key(root, email, password) {
         val reader = remember(root, email, password) { MailLibraryReader(root, email, password) }
@@ -63,7 +66,8 @@ internal fun MailLibraryDialog(root: String, email: String, password: String, on
                 ImageRequest.Builder(context).data(reader.thumbnail(entry))
                     .size(256, 256).diskCachePolicy(CachePolicy.DISABLED)
                     .memoryCachePolicy(CachePolicy.DISABLED).build()
-            }, gridNotice = "Миниатюры Mail требуют загрузки файла (до 4 МиБ на снимок).")
+            }, gridNotice = "Миниатюры Mail требуют загрузки файла (до 4 МиБ на снимок).",
+            embedded = embedded)
     }
 }
 
@@ -75,7 +79,8 @@ internal fun LibraryBrowserDialog(
     photoModel: suspend (LibraryListing.Entry) -> Any,
     title: String = "Медиатека Android / облака",
     thumbnailModel: (suspend (LibraryListing.Entry) -> Any)? = null,
-    gridNotice: String? = null
+    gridNotice: String? = null,
+    embedded: Boolean = false
 ) {
     var trail by remember { mutableStateOf(emptyList<LibraryListing.Entry>()) }
     var snapshot by remember { mutableStateOf<LibraryListing.Snapshot?>(null) }
@@ -110,12 +115,20 @@ internal fun LibraryBrowserDialog(
         }
     }
 
-    if (opened != null) {
-        val photos = remember(visible) { visible?.entries.orEmpty().filter { it.photo } }
-        LibraryFullscreenViewer(photos, opened.id, photoModel, onClose = { photo = null })
-    } else Dialog(onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().padding(4.dp), shape = MaterialTheme.shapes.medium) {
+    val navigateUp: () -> Unit = {
+        if (photo != null) photo = null
+        else if (trail.isNotEmpty()) {
+            snapshot = null
+            failed = false
+            query = ""
+            filter = LibraryListing.Filter.ALL
+            trail = trail.dropLast(1)
+        } else onClose()
+    }
+    BackHandler(enabled = embedded && opened == null, onBack = navigateUp)
+    val browser: @Composable () -> Unit = {
+        Surface(Modifier.fillMaxSize().padding(if (embedded) 0.dp else 4.dp),
+            shape = if (embedded) androidx.compose.ui.graphics.RectangleShape else MaterialTheme.shapes.medium) {
             Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -127,16 +140,13 @@ internal fun LibraryBrowserDialog(
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("library-folder-title"))
                     }
-                    TextButton(onClick = onClose) { Text("Закрыть") }
+                    TextButton(onClick = onClose, modifier = Modifier.testTag("library-close")) {
+                        Text(if (embedded) "К хранилищам" else "Закрыть")
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(enabled = trail.isNotEmpty(), onClick = {
-                        snapshot = null
-                        failed = false
-                        query = ""
-                        filter = LibraryListing.Filter.ALL
-                        trail = trail.dropLast(1)
-                    }) { Text("Назад") }
+                    TextButton(enabled = trail.isNotEmpty() || embedded,
+                        onClick = navigateUp) { Text("Назад") }
                     TextButton(onClick = {
                         snapshot = null
                         failed = false
@@ -266,6 +276,12 @@ internal fun LibraryBrowserDialog(
             }
         }
     }
+    if (opened != null) {
+        val photos = remember(visible) { visible?.entries.orEmpty().filter { it.photo } }
+        LibraryFullscreenViewer(photos, opened.id, photoModel, onClose = { photo = null })
+    } else if (embedded) browser()
+    else Dialog(onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)) { browser() }
 }
 
 @Composable
