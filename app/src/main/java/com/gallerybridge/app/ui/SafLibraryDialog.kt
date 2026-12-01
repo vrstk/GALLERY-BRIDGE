@@ -1,6 +1,17 @@
 package com.gallerybridge.app.ui
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.ui.graphics.asImageBitmap
+import coil3.imageLoader
+import coil3.toBitmap
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import kotlinx.coroutines.ensureActive
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,7 +34,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.CachePolicy
 import com.gallerybridge.app.network.LibraryListing
@@ -43,9 +53,12 @@ internal fun SafLibraryDialog(rawTree: String, rootName: String, onClose: () -> 
                 ImageRequest.Builder(context).data(SafLibraryReader.photoUri(rawTree, entry))
                     .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build()
             }, thumbnailModel = { entry ->
-                ImageRequest.Builder(context).data(SafLibraryReader.photoUri(rawTree, entry))
-                    .size(256, 256).diskCachePolicy(CachePolicy.DISABLED)
+                val request = ImageRequest.Builder(context).data(SafLibraryReader.photoUri(rawTree, entry))
+                    .size(256, 256).allowHardware(false).diskCachePolicy(CachePolicy.DISABLED)
                     .memoryCachePolicy(CachePolicy.DISABLED).build()
+                val result = context.imageLoader.execute(request)
+                check(result is SuccessResult) { "Не удалось прочитать миниатюру." }
+                result.image.toBitmap()
             }, embedded = embedded)
     }
 }
@@ -62,9 +75,7 @@ internal fun MailLibraryDialog(root: String, email: String, password: String, on
                     .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build()
             }, title = "Медиатека Mail WebDAV",
             thumbnailModel = { entry ->
-                ImageRequest.Builder(context).data(reader.thumbnail(entry))
-                    .size(256, 256).diskCachePolicy(CachePolicy.DISABLED)
-                    .memoryCachePolicy(CachePolicy.DISABLED).build()
+                reader.thumbnail(entry)
             }, gridNotice = "Миниатюры Mail требуют загрузки файла (до 4 МиБ на снимок).",
             embedded = embedded)
     }
@@ -77,7 +88,7 @@ internal fun LibraryBrowserDialog(
     load: suspend (String?) -> LibraryListing.Snapshot,
     photoModel: suspend (LibraryListing.Entry) -> Any,
     title: String = "Медиатека Android / облака",
-    thumbnailModel: (suspend (LibraryListing.Entry) -> Any)? = null,
+    thumbnailModel: (suspend (LibraryListing.Entry) -> Bitmap)? = null,
     gridNotice: String? = null,
     embedded: Boolean = false
 ) {
@@ -101,7 +112,8 @@ internal fun LibraryBrowserDialog(
     val opened = photo
     val listState = key(folderId, revision, page, query, filter, sort) { rememberLazyListState() }
     val gridState = key(folderId, revision, page, query, filter, sort) { rememberLazyListState() }
-    val ratios = remember(folderId, revision, page, query, filter, sort) { mutableStateMapOf<String, Float>() }
+    val ratios = remember(folderId, revision) { mutableStateMapOf<String, Float>() }
+    val thumbnailCache = remember(folderId, revision) { LibraryThumbnailCache() }
     LaunchedEffect(folderId, revision) {
         snapshot = null
         failed = false
@@ -121,6 +133,8 @@ internal fun LibraryBrowserDialog(
             snapshot = null
             failed = false
             query = ""
+            searchOpen = false
+            details = false
             filter = LibraryListing.Filter.ALL
             trail = trail.dropLast(1)
         } else onClose()
@@ -132,33 +146,71 @@ internal fun LibraryBrowserDialog(
             Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(enabled = trail.isNotEmpty() || embedded,
+                        onClick = navigateUp, modifier = Modifier.testTag("library-back")) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Назад")
+                    }
                     Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(trail.lastOrNull()?.name ?: rootName,
+                        Text(trail.lastOrNull()?.let { LibraryFolderPresentation.describe(it.name).title } ?: rootName,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("library-folder-title"))
+                        visible?.let { result ->
+                            Text("${result.entries.size} из ${snapshot?.entries?.size ?: 0}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    TextButton(onClick = onClose, modifier = Modifier.testTag("library-close")) {
-                        Text(if (embedded) "К хранилищам" else "Закрыть")
+                    IconButton(onClick = {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) { query = ""; page = 0 }
+                    }, enabled = snapshot != null, modifier = Modifier.testTag("library-search-toggle")) {
+                        Icon(Icons.Outlined.Search, contentDescription = "Поиск")
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(enabled = trail.isNotEmpty() || embedded,
-                        onClick = navigateUp) { Text("Назад") }
-                    TextButton(onClick = {
-                        snapshot = null
-                        failed = false
-                        revision++
-                    }) { Text("Обновить") }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { details = !details },
-                        modifier = Modifier.testTag("library-details")) {
-                        Text(if (details) "Скрыть" else "Сведения")
+                    if (thumbnailModel != null) IconButton(
+                        onClick = { grid = !grid },
+                        modifier = Modifier.testTag("library-grid-toggle")
+                    ) {
+                        if (grid) Icon(Icons.AutoMirrored.Outlined.List, contentDescription = "Список")
+                        else Icon(painterResource(R.drawable.ic_galleries), contentDescription = "Мозаика")
+                    }
+                    Box {
+                        IconButton(onClick = { menu = true },
+                            modifier = Modifier.testTag("library-sort-filter")) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Действия и вид")
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Обновить") }, onClick = {
+                                menu = false
+                                snapshot = null
+                                failed = false
+                                revision++
+                            }, modifier = Modifier.testTag("library-refresh"))
+                            DropdownMenuItem(text = { Text(if (details) "Скрыть сведения" else "Сведения") },
+                                onClick = { details = !details; menu = false },
+                                modifier = Modifier.testTag("library-details"))
+                            DropdownMenuItem(text = { Text(if (embedded) "К хранилищам" else "Закрыть") },
+                                onClick = { menu = false; onClose() },
+                                modifier = Modifier.testTag("library-close"))
+                            HorizontalDivider()
+                            LibraryListing.Filter.entries.forEach { option ->
+                                DropdownMenuItem(text = { Text(
+                                    (if (filter == option) "✓ " else "") + option.label) },
+                                    onClick = { filter = option; page = 0; menu = false },
+                                    modifier = Modifier.testTag("library-filter:" + option.name))
+                            }
+                            HorizontalDivider()
+                            LibraryListing.Sort.entries.forEach { option ->
+                                DropdownMenuItem(text = { Text(
+                                    (if (sort == option) "✓ " else "") + option.label) },
+                                    onClick = { sort = option; page = 0; menu = false },
+                                    modifier = Modifier.testTag("library-sort:" + option.name))
+                            }
+                        }
                     }
                 }
                 if (details) {
+                    Text(title, style = MaterialTheme.typography.labelMedium)
                     Text((listOf(rootName) + trail.map { it.name }).joinToString(" / "),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag("library-full-path"))
@@ -180,45 +232,6 @@ internal fun LibraryBrowserDialog(
                             "Список неполный: провайдер ещё загружает данные или достигнут предел 2000 записей. Обновите список или откройте вложенную папку.",
                             color = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.testTag("library-incomplete"))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${result.entries.size} из ${snapshot?.entries?.size ?: 0}",
-                                Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1)
-                            IconButton(onClick = {
-                                searchOpen = !searchOpen
-                                if (!searchOpen) { query = ""; page = 0 }
-                            }, modifier = Modifier.testTag("library-search-toggle")) {
-                                Icon(Icons.Outlined.Search, contentDescription = "Поиск")
-                            }
-                            Box {
-                                TextButton(onClick = { menu = true },
-                                    modifier = Modifier.testTag("library-sort-filter")) {
-                                    Text(if (filter == LibraryListing.Filter.ALL) "Вид" else filter.label)
-                                }
-                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                    LibraryListing.Filter.entries.forEach { option ->
-                                        DropdownMenuItem(text = { Text(
-                                            (if (filter == option) "✓ " else "") + option.label) },
-                                            onClick = { filter = option; page = 0; menu = false },
-                                            modifier = Modifier.testTag("library-filter:" + option.name))
-                                    }
-                                    HorizontalDivider()
-                                    LibraryListing.Sort.entries.forEach { option ->
-                                        DropdownMenuItem(text = { Text(
-                                            (if (sort == option) "✓ " else "") + option.label) },
-                                            onClick = { sort = option; page = 0; menu = false },
-                                            modifier = Modifier.testTag("library-sort:" + option.name))
-                                    }
-                                }
-                            }
-                            if (thumbnailModel != null) TextButton(
-                                onClick = {
-                                    grid = !grid
-                                    if (grid && gridNotice != null) details = true
-                                },
-                                modifier = Modifier.testTag("library-grid-toggle")
-                            ) { Text(if (grid) "Список" else "Сетка") }
-                        }
                         if (searchOpen) OutlinedTextField(
                             value = query, onValueChange = { query = it; page = 0 },
                             label = { Text("Поиск по имени") }, singleLine = true,
@@ -238,6 +251,8 @@ internal fun LibraryBrowserDialog(
                                     snapshot = null
                                     failed = false
                                     query = ""
+                                    searchOpen = false
+                                    details = false
                                     filter = LibraryListing.Filter.ALL
                                     trail = trail + entry
                                 } else if (entry.photo) photo = entry
@@ -268,7 +283,7 @@ internal fun LibraryBrowserDialog(
                                                         row.entries.forEachIndexed { index, entry ->
                                                             key(entry.id) {
                                                                 LibraryThumbnail(
-                                                                    entry, thumbnailModel,
+                                                                    entry, thumbnailModel, thumbnailCache,
                                                                     modifier = Modifier.weight(layout.ratios[index]),
                                                                     imageHeight = layout.height.dp,
                                                                     onRatio = { measured ->
@@ -373,17 +388,22 @@ private fun LibraryFolderCard(entry: LibraryListing.Entry, onOpen: () -> Unit) {
 @Composable
 private fun LibraryThumbnail(
     entry: LibraryListing.Entry,
-    load: suspend (LibraryListing.Entry) -> Any,
+    load: suspend (LibraryListing.Entry) -> Bitmap,
+    cache: LibraryThumbnailCache,
     modifier: Modifier,
     imageHeight: androidx.compose.ui.unit.Dp,
     onRatio: (Float) -> Unit,
     onOpen: () -> Unit
 ) {
-    var model by remember(entry.id) { mutableStateOf<Any?>(null) }
-    var failed by remember(entry.id) { mutableStateOf(false) }
-    LaunchedEffect(entry.id) {
+    var model by remember(cache, entry.id) { mutableStateOf(cache.get(entry.id)) }
+    var failed by remember(cache, entry.id) { mutableStateOf(false) }
+    LaunchedEffect(cache, entry.id) {
         try {
-            model = load(entry)
+            val bitmap = model ?: cache.get(entry.id) ?: load(entry)
+            coroutineContext.ensureActive()
+            cache.put(entry.id, bitmap)
+            model = bitmap
+            if (bitmap.width > 0 && bitmap.height > 0) onRatio(bitmap.width.toFloat() / bitmap.height)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -399,16 +419,10 @@ private fun LibraryThumbnail(
                 when {
                     failed -> Text("Открыть фото", style = MaterialTheme.typography.labelSmall)
                     image == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else -> AsyncImage(model = image, contentDescription = entry.name,
-                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                        onSuccess = { state ->
-                            val size = state.painter.intrinsicSize
-                            if (size.width.isFinite() && size.height.isFinite() &&
-                                size.width > 0f && size.height > 0f) {
-                                onRatio(size.width / size.height)
-                            }
-                        },
-                        onError = { failed = true })
+                    else -> Image(bitmap = remember(image) { image.asImageBitmap() },
+                        contentDescription = entry.name,
+                        modifier = Modifier.fillMaxSize().testTag("library-thumbnail-ready:" + entry.id),
+                        contentScale = ContentScale.Fit)
                 }
             }
         }

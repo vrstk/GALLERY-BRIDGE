@@ -1,6 +1,8 @@
 package com.gallerybridge.app
 
+import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -35,7 +37,7 @@ class LibraryBrowserDialogTest {
         }
         compose.onNodeWithTag("library-entry:empty").performClick()
         compose.onNodeWithTag("library-empty").assertIsDisplayed()
-        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithTag("library-back").performClick()
         compose.onNodeWithTag("library-entry:error").performClick()
         compose.onNodeWithTag("library-error").assertIsDisplayed()
         compose.onNodeWithTag("library-empty").assertDoesNotExist()
@@ -103,8 +105,10 @@ class LibraryBrowserDialogTest {
             }
         }
         compose.onNodeWithTag("library-full-path").assertDoesNotExist()
+        compose.onNodeWithTag("library-sort-filter").performClick()
         compose.onNodeWithTag("library-details").performClick()
         compose.onNodeWithTag("library-full-path").assertIsDisplayed()
+        compose.onNodeWithTag("library-sort-filter").performClick()
         compose.onNodeWithTag("library-details").performClick()
         compose.onNodeWithTag("library-search-toggle").performClick()
         compose.onNodeWithTag("library-search").performTextReplacement("alpha")
@@ -137,7 +141,7 @@ class LibraryBrowserDialogTest {
         compose.onNodeWithTag("library-entry:gallery").performClick()
         compose.onNodeWithTag("library-empty").assertIsDisplayed()
         compose.runOnIdle { assertEquals(2, requests) }
-        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithTag("library-back").performClick()
         compose.onNodeWithTag("library-entry:gallery").assertIsDisplayed()
     }
 
@@ -170,4 +174,52 @@ class LibraryBrowserDialogTest {
         compose.onNodeWithTag("library-photo-close").performClick()
         compose.onNodeWithTag("library-grid").assertIsDisplayed()
     }
+    @Test fun loadedThumbnailSurvivesViewerAndListUntilExplicitRefresh() {
+        var requests = 0
+        var thumbnails = 0
+        compose.setContent {
+            MaterialTheme {
+                LibraryBrowserDialog("Models", onClose = {}, load = {
+                    requests++
+                    LibraryListing.snapshot(listOf(
+                        LibraryListing.Entry("photo", "Photo.jpg", "image/jpeg", null)
+                    ), false)
+                }, photoModel = { "" }, title = "Mail WebDAV",
+                    gridNotice = "Пояснение о трафике",
+                    thumbnailModel = {
+                        thumbnails++
+                        Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
+                    })
+            }
+        }
+        compose.onNodeWithTag("library-grid-toggle").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("library-thumbnail-ready:photo", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("library-full-path").assertDoesNotExist()
+        compose.onNodeWithText("Пояснение о трафике").assertDoesNotExist()
+        compose.onNodeWithTag("library-thumbnail:photo").performClick()
+        compose.onNodeWithTag("library-photo-close").performClick()
+        compose.onNodeWithTag("library-thumbnail-ready:photo", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("library-grid-toggle").performClick()
+        compose.onNodeWithTag("library-entry:photo").assertIsDisplayed()
+        compose.onNodeWithTag("library-grid-toggle").performClick()
+        compose.onNodeWithTag("library-thumbnail-ready:photo", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, thumbnails)
+            assertEquals(1, requests)
+        }
+        compose.onNodeWithTag("library-sort-filter").performClick()
+        compose.onNodeWithTag("library-refresh").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("library-thumbnail-ready:photo", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle {
+            assertEquals(2, thumbnails)
+            assertEquals(2, requests)
+        }
+    }
+
 }

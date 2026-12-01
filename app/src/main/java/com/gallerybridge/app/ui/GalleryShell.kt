@@ -81,7 +81,7 @@ internal fun GalleryShell(
                 ) {
                     Row(
                         Modifier.widthIn(max = GalleryContentWidth).fillMaxWidth()
-                            .heightIn(min = if (isLandscape) 54.dp else 66.dp)
+                            .heightIn(min = if (page == GalleryPage.LIBRARY) 48.dp else if (isLandscape) 54.dp else 66.dp)
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -123,7 +123,7 @@ internal fun GalleryShell(
                                     contentDescription = "Открыть историю")
                             }
                         }
-                        if (page != GalleryPage.SETTINGS && page != GalleryPage.CATALOG) {
+                        if (page != GalleryPage.SETTINGS && page != GalleryPage.CATALOG && page != GalleryPage.LIBRARY) {
                             IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Настройки") }
                         }
                     }

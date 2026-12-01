@@ -55,9 +55,10 @@ class LibraryPageTest {
         }
         compose.onNodeWithTag("library-entry:folder").performClick()
         compose.onNodeWithTag("library-empty").assertIsDisplayed()
-        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithTag("library-back").performClick()
         compose.onNodeWithTag("library-entry:folder").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, closed) }
+        compose.onNodeWithTag("library-sort-filter").performClick()
         compose.onNodeWithTag("library-close").performClick()
         compose.runOnIdle { assertEquals(1, closed) }
     }
