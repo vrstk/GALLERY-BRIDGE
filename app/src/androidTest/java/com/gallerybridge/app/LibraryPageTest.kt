@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.gallerybridge.app.ui.GalleryPageColumn
 import com.gallerybridge.app.ui.LibraryStorageChooser
 import com.gallerybridge.app.ui.LibraryBrowserDialog
 import com.gallerybridge.app.network.LibraryListing
@@ -21,16 +23,23 @@ class LibraryPageTest {
         var action = ""
         compose.setContent {
             MaterialTheme {
-                LibraryStorageChooser(false, false, "", true, "Models",
-                    onAndroid = { action = "android" }, onMail = { action = "mail" },
-                    onFolderSettings = { action = "android-settings" }, onMailSettings = {})
+                // Use the same vertically scrolling host as the real LibraryPage.
+                // Multiple direct layout roots in setContent can overlap.
+                GalleryPageColumn {
+                    LibraryStorageChooser(false, false, "", true, "Models",
+                        onAndroid = { action = "android" }, onMail = { action = "mail" },
+                        onFolderSettings = { action = "android-settings" },
+                        onMailSettings = { action = "mail-settings" })
+                }
             }
         }
-        compose.onNodeWithTag("library-source-android-open").assertIsNotEnabled()
-        compose.onNodeWithTag("library-source-android-settings").performClick()
+        compose.onNodeWithTag("library-source-android-open").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("library-source-android-settings").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("android-settings", action) }
-        compose.onNodeWithTag("library-source-mail-open").performClick()
+        compose.onNodeWithTag("library-source-mail-open").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("mail", action) }
+        compose.onNodeWithTag("library-source-mail-settings").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("mail-settings", action) }
     }
 
     @Test fun embeddedBrowserNavigatesUpAndReturnsToChooser() {

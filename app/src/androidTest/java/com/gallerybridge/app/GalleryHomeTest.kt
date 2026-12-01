@@ -205,6 +205,22 @@ class GalleryHomeTest {
         }
     }
 
+    @Test
+    fun libraryTabOpensStorageSettingsAndReturnsToLibrary() {
+        compose.onNodeWithTag("nav-library").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Выберите хранилище").assertIsDisplayed()
+        compose.onNodeWithTag("library-source-android-settings")
+            .performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Выбрать папку в Android").assertExists()
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.onNodeWithText("Выберите хранилище").assertIsDisplayed()
+        compose.onNodeWithTag("library-source-mail-settings")
+            .performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Почта Mail").assertExists()
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.onNodeWithText("Выберите хранилище").assertIsDisplayed()
+    }
+
     private fun awaitSearchResult() {
         compose.waitUntil(timeoutMillis = 8_000) {
             compose.onNodeWithText("Фотографии: 1").isDisplayed()
