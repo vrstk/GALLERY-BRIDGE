@@ -18,6 +18,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.CachePolicy
 import com.gallerybridge.app.network.LibraryListing
+import com.gallerybridge.app.network.MailLibraryReader
 import com.gallerybridge.app.network.SafLibraryReader
 import kotlinx.coroutines.CancellationException
 
@@ -35,11 +36,25 @@ internal fun SafLibraryDialog(rawTree: String, rootName: String, onClose: () -> 
 }
 
 @Composable
+internal fun MailLibraryDialog(root: String, email: String, password: String, onClose: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    key(root, email, password) {
+        val reader = remember(root, email, password) { MailLibraryReader(root, email, password) }
+        LibraryBrowserDialog(root.ifBlank { "Облако Mail" }, onClose,
+            load = reader::list, photoModel = { entry ->
+                ImageRequest.Builder(context).data(reader.photo(entry))
+                    .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build()
+            }, title = "Медиатека Mail WebDAV")
+    }
+}
+
+@Composable
 internal fun LibraryBrowserDialog(
     rootName: String,
     onClose: () -> Unit,
     load: suspend (String?) -> LibraryListing.Snapshot,
-    photoModel: (LibraryListing.Entry) -> Any
+    photoModel: suspend (LibraryListing.Entry) -> Any,
+    title: String = "Медиатека Android / облака"
 ) {
     var trail by remember { mutableStateOf(emptyList<LibraryListing.Entry>()) }
     var snapshot by remember { mutableStateOf<LibraryListing.Snapshot?>(null) }
@@ -67,7 +82,7 @@ internal fun LibraryBrowserDialog(
             Column(Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Медиатека Android / облака", Modifier.weight(1f),
+                    Text(title, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = onClose) { Text("Закрыть") }
                 }
@@ -96,9 +111,20 @@ internal fun LibraryBrowserDialog(
                     selected != null -> {
                         Text(selected.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         var imageFailed by remember(selected.id) { mutableStateOf(false) }
+                        var model by remember(selected.id) { mutableStateOf<Any?>(null) }
+                        LaunchedEffect(selected.id) {
+                            try {
+                                model = photoModel(selected)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                imageFailed = true
+                            }
+                        }
                         if (imageFailed) Text("Не удалось открыть фотографию.",
                             color = MaterialTheme.colorScheme.error)
-                        AsyncImage(model = remember(selected.id) { photoModel(selected) },
+                        else if (model == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else AsyncImage(model = model,
                             contentDescription = selected.name,
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             contentScale = ContentScale.Fit,

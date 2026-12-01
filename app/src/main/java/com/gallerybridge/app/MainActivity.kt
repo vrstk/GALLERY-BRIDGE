@@ -2250,6 +2250,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SettingsPage() {
         var showSafLibrary by remember { mutableStateOf(false) }
+        var showMailLibrary by remember { mutableStateOf(false) }
         val settingsEnabled = !working && !transferRunning
         GalleryCard {
             Row(
@@ -2302,6 +2303,11 @@ class MainActivity : ComponentActivity() {
                     enabled = settingsEnabled, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     supportingText = { Text("Например, Images/Models") }
                 )
+                OutlinedButton(onClick = { showMailLibrary = true },
+                    enabled = email.isNotBlank() && password.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().testTag("open-mail-library")) {
+                    Text("Открыть медиатеку Mail")
+                }
             }
             else -> {
                 Text(treeName, style = MaterialTheme.typography.bodyMedium)
@@ -2329,6 +2335,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (showSafLibrary) SafLibraryDialog(treeUri, treeName, onClose = { showSafLibrary = false })
+        if (showMailLibrary) MailLibraryDialog(mailRoot, email, password, onClose = { showMailLibrary = false })
         if (settingsDestination != "Папка Android") {
             Button(onClick = ::saveSettings, enabled = settingsEnabled, modifier = Modifier.fillMaxWidth()) {
                 Text("Сохранить настройки")
