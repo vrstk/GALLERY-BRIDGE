@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,6 +21,7 @@ import kotlin.coroutines.coroutineContext
 internal class MailLibraryReader(rawRoot: String, email: String, password: String) {
     private val root = MailLibraryPolicy.root(rawRoot)
     private val auth = Credentials.basic(email.trim(), password)
+    private val thumbnails = Semaphore(2)
     private val client = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(30, TimeUnit.SECONDS).build()
@@ -38,9 +41,14 @@ internal class MailLibraryReader(rawRoot: String, email: String, password: Strin
         }
     }
 
-    suspend fun photo(entry: LibraryListing.Entry): Bitmap = withContext(Dispatchers.IO) {
+    suspend fun thumbnail(entry: LibraryListing.Entry): Bitmap = thumbnails.withPermit {
+        photo(entry, maxEdge = 256, limit = 4 * 1024 * 1024)
+    }
+
+    suspend fun photo(entry: LibraryListing.Entry, maxEdge: Int = 2048,
+        limit: Int = 16 * 1024 * 1024): Bitmap = withContext(Dispatchers.IO) {
         require(entry.photo && !entry.folder)
-        val limit = 16 * 1024 * 1024
+        require(maxEdge in 1..2048 && limit in 1..16 * 1024 * 1024)
         require(entry.bytes == null || entry.bytes in 1..limit.toLong())
         val request = Request.Builder().url(MailLibraryPolicy.checked(root, entry.id))
             .header("Authorization", auth).get().build()
@@ -55,7 +63,7 @@ internal class MailLibraryReader(rawRoot: String, email: String, password: Strin
         BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
         require(bounds.outWidth > 0 && bounds.outHeight > 0)
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxEdge) sample *= 2
         coroutineContext.ensureActive()
         BitmapFactory.decodeByteArray(data, 0, data.size,
             BitmapFactory.Options().apply { inSampleSize = sample })

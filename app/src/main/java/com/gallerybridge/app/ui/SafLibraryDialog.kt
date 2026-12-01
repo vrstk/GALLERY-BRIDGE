@@ -3,6 +3,12 @@ package com.gallerybridge.app.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +37,10 @@ internal fun SafLibraryDialog(rawTree: String, rootName: String, onClose: () -> 
             photoModel = { entry ->
                 ImageRequest.Builder(context).data(SafLibraryReader.photoUri(rawTree, entry))
                     .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build()
+            }, thumbnailModel = { entry ->
+                ImageRequest.Builder(context).data(SafLibraryReader.photoUri(rawTree, entry))
+                    .size(256, 256).diskCachePolicy(CachePolicy.DISABLED)
+                    .memoryCachePolicy(CachePolicy.DISABLED).build()
             })
     }
 }
@@ -44,7 +54,12 @@ internal fun MailLibraryDialog(root: String, email: String, password: String, on
             load = reader::list, photoModel = { entry ->
                 ImageRequest.Builder(context).data(reader.photo(entry))
                     .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build()
-            }, title = "Медиатека Mail WebDAV")
+            }, title = "Медиатека Mail WebDAV",
+            thumbnailModel = { entry ->
+                ImageRequest.Builder(context).data(reader.thumbnail(entry))
+                    .size(256, 256).diskCachePolicy(CachePolicy.DISABLED)
+                    .memoryCachePolicy(CachePolicy.DISABLED).build()
+            }, gridNotice = "Миниатюры Mail требуют загрузки файла (до 4 МиБ на снимок).")
     }
 }
 
@@ -54,13 +69,16 @@ internal fun LibraryBrowserDialog(
     onClose: () -> Unit,
     load: suspend (String?) -> LibraryListing.Snapshot,
     photoModel: suspend (LibraryListing.Entry) -> Any,
-    title: String = "Медиатека Android / облака"
+    title: String = "Медиатека Android / облака",
+    thumbnailModel: (suspend (LibraryListing.Entry) -> Any)? = null,
+    gridNotice: String? = null
 ) {
     var trail by remember { mutableStateOf(emptyList<LibraryListing.Entry>()) }
     var snapshot by remember { mutableStateOf<LibraryListing.Snapshot?>(null) }
     var failed by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var page by remember { mutableIntStateOf(0) }
+    var grid by remember { mutableStateOf(false) }
     var photo by remember { mutableStateOf<LibraryListing.Entry?>(null) }
     val folderId = trail.lastOrNull()?.id
     LaunchedEffect(folderId, revision) {
@@ -144,27 +162,39 @@ internal fun LibraryBrowserDialog(
                             modifier = Modifier.testTag("library-incomplete"))
                         if (result.empty) Text("Папка пуста.", Modifier.testTag("library-empty"))
                         else {
-                            Text("Получено записей: ${result.entries.size}")
-                            key(folderId, revision, page) {
-                                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                                    items(result.page(page), key = { it.id }) { entry ->
-                                        TextButton(
-                                            enabled = entry.folder || entry.photo,
-                                            onClick = {
-                                                if (entry.folder) {
-                                                    snapshot = null
-                                                    failed = false
-                                                    trail = trail + entry
-                                                } else if (entry.photo) photo = entry
-                                            },
-                                            modifier = Modifier.fillMaxWidth().testTag("library-entry:" + entry.id)
-                                        ) {
-                                            Column(Modifier.fillMaxWidth()) {
-                                                Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                Text(if (entry.folder) "Папка" else if (entry.photo) "Фото" else "Другой файл",
-                                                    style = MaterialTheme.typography.bodySmall)
-                                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Получено записей: ${result.entries.size}", Modifier.weight(1f))
+                                if (thumbnailModel != null) TextButton(
+                                    onClick = { grid = !grid },
+                                    modifier = Modifier.testTag("library-grid-toggle")
+                                ) { Text(if (grid) "Список" else "Сетка") }
+                            }
+                            if (grid && gridNotice != null) Text(gridNotice,
+                                style = MaterialTheme.typography.bodySmall)
+                            val open: (LibraryListing.Entry) -> Unit = { entry ->
+                                if (entry.folder) {
+                                    snapshot = null
+                                    failed = false
+                                    trail = trail + entry
+                                } else if (entry.photo) photo = entry
+                            }
+                            key(folderId, revision, page, grid) {
+                                if (grid && thumbnailModel != null) {
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Adaptive(104.dp),
+                                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("library-grid"),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        gridItems(result.page(page), key = { it.id },
+                                            span = { GridItemSpan(if (it.photo) 1 else maxLineSpan) }) { entry ->
+                                            if (entry.photo) LibraryThumbnail(entry, thumbnailModel) { open(entry) }
+                                            else LibraryEntryRow(entry) { open(entry) }
                                         }
+                                    }
+                                } else LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("library-list")) {
+                                    items(result.page(page), key = { it.id }) { entry ->
+                                        LibraryEntryRow(entry) { open(entry) }
                                     }
                                 }
                             }
@@ -180,5 +210,55 @@ internal fun LibraryBrowserDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryEntryRow(entry: LibraryListing.Entry, onOpen: () -> Unit) {
+    TextButton(enabled = entry.folder || entry.photo, onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().testTag("library-entry:" + entry.id)) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (entry.folder) "Папка" else if (entry.photo) "Фото" else "Другой файл",
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** A thumbnail failure never disables opening the original photo. */
+@Composable
+private fun LibraryThumbnail(
+    entry: LibraryListing.Entry,
+    load: suspend (LibraryListing.Entry) -> Any,
+    onOpen: () -> Unit
+) {
+    var model by remember(entry.id) { mutableStateOf<Any?>(null) }
+    var failed by remember(entry.id) { mutableStateOf(false) }
+    LaunchedEffect(entry.id) {
+        try {
+            model = load(entry)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+        .clickable(onClick = onOpen).testTag("library-thumbnail:" + entry.id)) {
+        Surface(Modifier.fillMaxWidth().aspectRatio(1f),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+            Box(contentAlignment = Alignment.Center) {
+                val image = model
+                when {
+                    failed -> Text("Открыть фото", style = MaterialTheme.typography.labelSmall)
+                    image == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else -> AsyncImage(model = image, contentDescription = entry.name,
+                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                        onError = { failed = true })
+                }
+            }
+        }
+        Text(entry.name, Modifier.padding(4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall)
     }
 }
