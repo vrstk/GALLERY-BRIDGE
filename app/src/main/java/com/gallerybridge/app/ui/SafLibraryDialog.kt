@@ -5,13 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.*
@@ -32,6 +27,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.CachePolicy
 import com.gallerybridge.app.network.LibraryListing
+import com.gallerybridge.app.network.LibraryMosaicRows
 import com.gallerybridge.app.network.MailLibraryReader
 import com.gallerybridge.app.network.SafLibraryReader
 import kotlinx.coroutines.CancellationException
@@ -104,7 +100,8 @@ internal fun LibraryBrowserDialog(
     val folderId = trail.lastOrNull()?.id
     val opened = photo
     val listState = key(folderId, revision, page, query, filter, sort) { rememberLazyListState() }
-    val gridState = key(folderId, revision, page, query, filter, sort) { rememberLazyGridState() }
+    val gridState = key(folderId, revision, page, query, filter, sort) { rememberLazyListState() }
+    val ratios = remember(folderId, revision, page, query, filter, sort) { mutableStateMapOf<String, Float>() }
     LaunchedEffect(folderId, revision) {
         snapshot = null
         failed = false
@@ -247,17 +244,43 @@ internal fun LibraryBrowserDialog(
                             }
                             key(folderId, revision, page, grid) {
                                 if (grid && thumbnailModel != null) {
-                                    LazyVerticalGrid(
-                                        columns = GridCells.Adaptive(104.dp),
-                                        state = gridState,
-                                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("library-grid"),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        gridItems(result.page(page), key = { it.id },
-                                            span = { GridItemSpan(if (it.photo) 1 else maxLineSpan) }) { entry ->
-                                            if (entry.photo) LibraryThumbnail(entry, thumbnailModel) { open(entry) }
-                                            else LibraryEntryRow(entry) { open(entry) }
+                                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                                        val width = maxWidth.value
+                                        val entries = result.page(page)
+                                        val rows = remember(entries, width) {
+                                            LibraryMosaicRows.plan(entries, width)
+                                        }
+                                        LazyColumn(
+                                            state = gridState,
+                                            modifier = Modifier.fillMaxSize().testTag("library-grid"),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            items(rows, key = { it.key }) { row ->
+                                                if (!row.photos) {
+                                                    val entry = row.entries.single()
+                                                    LibraryEntryRow(entry) { open(entry) }
+                                                } else if (width > 0f) {
+                                                    val layout = LibraryMosaicRows.fit(row, ratios, width)
+                                                    Row(
+                                                        Modifier.width(layout.width.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(LibraryMosaicRows.GAP.dp)
+                                                    ) {
+                                                        row.entries.forEachIndexed { index, entry ->
+                                                            key(entry.id) {
+                                                                LibraryThumbnail(
+                                                                    entry, thumbnailModel,
+                                                                    modifier = Modifier.weight(layout.ratios[index]),
+                                                                    imageHeight = layout.height.dp,
+                                                                    onRatio = { measured ->
+                                                                        if (ratios[entry.id] != measured)
+                                                                            ratios[entry.id] = measured
+                                                                    }
+                                                                ) { open(entry) }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 } else LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("library-list"), state = listState) {
@@ -351,6 +374,9 @@ private fun LibraryFolderCard(entry: LibraryListing.Entry, onOpen: () -> Unit) {
 private fun LibraryThumbnail(
     entry: LibraryListing.Entry,
     load: suspend (LibraryListing.Entry) -> Any,
+    modifier: Modifier,
+    imageHeight: androidx.compose.ui.unit.Dp,
+    onRatio: (Float) -> Unit,
     onOpen: () -> Unit
 ) {
     var model by remember(entry.id) { mutableStateOf<Any?>(null) }
@@ -364,9 +390,9 @@ private fun LibraryThumbnail(
             failed = true
         }
     }
-    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+    Column(modifier.clip(MaterialTheme.shapes.small)
         .clickable(onClick = onOpen).testTag("library-thumbnail:" + entry.id)) {
-        Surface(Modifier.fillMaxWidth().aspectRatio(1f),
+        Surface(Modifier.fillMaxWidth().height(imageHeight),
             color = MaterialTheme.colorScheme.surfaceContainerHighest) {
             Box(contentAlignment = Alignment.Center) {
                 val image = model
@@ -375,6 +401,13 @@ private fun LibraryThumbnail(
                     image == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     else -> AsyncImage(model = image, contentDescription = entry.name,
                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                        onSuccess = { state ->
+                            val size = state.painter.intrinsicSize
+                            if (size.width.isFinite() && size.height.isFinite() &&
+                                size.width > 0f && size.height > 0f) {
+                                onRatio(size.width / size.height)
+                            }
+                        },
                         onError = { failed = true })
                 }
             }

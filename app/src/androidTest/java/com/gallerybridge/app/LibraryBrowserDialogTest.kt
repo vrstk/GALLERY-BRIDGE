@@ -140,4 +140,34 @@ class LibraryBrowserDialogTest {
         compose.onNodeWithText("Назад").performClick()
         compose.onNodeWithTag("library-entry:gallery").assertIsDisplayed()
     }
+
+    @Test fun mosaicKeepsFoldersAndOpensPhotosWithoutNewDirectoryRead() {
+        var requests = 0
+        var opened = ""
+        compose.setContent {
+            MaterialTheme {
+                LibraryBrowserDialog("Models", onClose = {}, load = {
+                    requests++
+                    LibraryListing.snapshot(listOf(
+                        LibraryListing.Entry("folder", "Folder", "vnd.android.document/directory", null),
+                        LibraryListing.Entry("a", "A.jpg", "image/jpeg", null),
+                        LibraryListing.Entry("b", "B.jpg", "image/jpeg", null)
+                    ), false)
+                }, photoModel = { entry -> opened = entry.id; "" },
+                    thumbnailModel = { error("Unavailable") })
+            }
+        }
+        compose.onNodeWithTag("library-grid-toggle").performClick()
+        compose.onNodeWithTag("library-grid").assertIsDisplayed()
+        compose.onNodeWithTag("library-entry:folder").assertIsDisplayed()
+        compose.onNodeWithTag("library-thumbnail:a").assertIsDisplayed()
+        compose.onNodeWithTag("library-thumbnail:b").assertIsDisplayed()
+        compose.onNodeWithTag("library-thumbnail:b").performClick()
+        compose.runOnIdle {
+            assertEquals("b", opened)
+            assertEquals(1, requests)
+        }
+        compose.onNodeWithTag("library-photo-close").performClick()
+        compose.onNodeWithTag("library-grid").assertIsDisplayed()
+    }
 }
