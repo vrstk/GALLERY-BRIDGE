@@ -196,7 +196,8 @@ internal fun GalleryCatalog(
     }
 
     LazyColumn(
-        modifier = Modifier.widthIn(max = GalleryContentWidth).fillMaxSize(),
+        modifier = Modifier.widthIn(max = GalleryContentWidth).fillMaxSize()
+            .testTag("catalog-list"),
         state = when {
             inModel -> modelPublicationsScroll
             showModelIndex -> modelsScroll

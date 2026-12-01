@@ -1,11 +1,13 @@
 package com.gallerybridge.app
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import com.gallerybridge.app.core.CatalogGallery
@@ -65,7 +67,12 @@ class GalleryBatchReviewNavigationTest {
                 assertEquals(catalog[2].date, session.date)
             }
             compose.onNodeWithText("Вернуться в каталог").performClick()
+            // The catalog intentionally restores its scroll position. Search may be
+            // outside the viewport after the batch controls have been scrolled.
+            compose.onNodeWithText("Продолжить просмотр").assertDoesNotExist()
+            compose.onNodeWithTag("catalog-list").performScrollToKey("search")
             compose.onNodeWithTag("catalog-search").assertIsDisplayed()
+                .assertTextContains("Проверка пропуска")
         } finally {
             catalog.forEach { GalleryCatalogStore.remove(context, it.url) }
         }
