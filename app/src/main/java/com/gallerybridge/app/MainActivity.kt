@@ -2248,6 +2248,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SettingsPage() {
+        var showSafLibrary by remember { mutableStateOf(false) }
         val settingsEnabled = !working && !transferRunning
         GalleryCard {
             Row(
@@ -2320,8 +2321,13 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.width(8.dp))
                     Text("Выбрать папку в Android")
                 }
+                OutlinedButton(onClick = { showSafLibrary = true },
+                    enabled = treeUri.isNotBlank(), modifier = Modifier.fillMaxWidth().testTag("open-saf-library")) {
+                    Text("Открыть медиатеку")
+                }
             }
         }
+        if (showSafLibrary) SafLibraryDialog(treeUri, treeName, onClose = { showSafLibrary = false })
         if (settingsDestination != "Папка Android") {
             Button(onClick = ::saveSettings, enabled = settingsEnabled, modifier = Modifier.fillMaxWidth()) {
                 Text("Сохранить настройки")
