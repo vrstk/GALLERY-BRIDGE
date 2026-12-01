@@ -1685,7 +1685,15 @@ class MainActivity : ComponentActivity() {
                         onImport = { catalogImportPicker.launch(arrayOf("application/json", "text/plain")) },
                         backupStatus = catalogBackupStatus,
                         historyCount = history.size,
-                        selectedModel = catalogModel
+                        selectedModel = catalogModel,
+                        onRemoveMany = { urls ->
+                            try {
+                                if (GalleryCatalogStore.removeMany(this@MainActivity, urls)) {
+                                    catalog = GalleryCatalogStore.load(this@MainActivity)
+                                    true
+                                } else false
+                            } catch (_: Exception) { false }
+                        }
                     )
                 }
                 GalleryPage.DOWNLOADS -> DownloadsPage(searchAllowed, startSearch)

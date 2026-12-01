@@ -239,9 +239,15 @@ object GalleryCatalogStore {
     }
 
     /** Does not delete local gallery metadata, queue, history or remote files. */
-    @Synchronized fun remove(context: Context, url: String): Boolean {
-        val canonical = GalleryKeys.canonical(url) ?: return false
-        return write(context, load(context).filterNot { GalleryKeys.same(it.url, canonical) })
+    @Synchronized fun remove(context: Context, url: String): Boolean =
+        removeMany(context, listOf(url))
+
+    /** One catalog write, using only the explicitly confirmed URL snapshot. */
+    @Synchronized fun removeMany(context: Context, urls: List<String>): Boolean {
+        if (urls.isEmpty() || urls.any { GalleryKeys.canonical(it) == null }) return false
+        val current = load(context)
+        val remaining = CatalogRemoval.remaining(current, urls)
+        return remaining == current || write(context, remaining)
     }
 }
 

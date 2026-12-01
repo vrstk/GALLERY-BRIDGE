@@ -37,6 +37,7 @@ import com.gallerybridge.app.core.GalleryCatalogProgress
 import com.gallerybridge.app.core.GalleryCatalogModels
 import com.gallerybridge.app.core.CatalogFavorites
 import com.gallerybridge.app.core.CatalogSourceIndex
+import com.gallerybridge.app.core.CatalogRemoval
 import com.gallerybridge.app.transfer.QueueStore
 import com.gallerybridge.app.core.GalleryFields
 import com.gallerybridge.app.core.GalleryKeys
@@ -59,7 +60,8 @@ internal fun GalleryCatalog(
     onImport: () -> Unit,
     backupStatus: String,
     historyCount: Int,
-    selectedModel: MutableState<String?> = rememberSaveable { mutableStateOf(null) }
+    selectedModel: MutableState<String?> = rememberSaveable { mutableStateOf(null) },
+    onRemoveMany: ((List<String>) -> Boolean)? = null
 ) {
     var catalogQuery by rememberSaveable { mutableStateOf("") }
     var modelQuery by rememberSaveable { mutableStateOf("") }
@@ -89,6 +91,8 @@ internal fun GalleryCatalog(
     var batchSelection by rememberSaveable { mutableStateOf(listOf<String>()) }
     var showBatchConfirmation by remember { mutableStateOf(false) }
     var pendingRemoval by remember { mutableStateOf<CatalogGallery?>(null) }
+    var removalRows by remember { mutableStateOf<List<CatalogRemoval.Row>?>(null) }
+    var removalByModel by remember { mutableStateOf(false) }
     var pendingEdit by remember { mutableStateOf<CatalogGallery?>(null) }
     // Batch queues may hold thousands of files. Build the per-publication
     // index only when the queue changes to avoid quadratic Compose filtering.
@@ -286,6 +290,14 @@ internal fun GalleryCatalog(
                 if (entries.isNotEmpty()) {
                     TextButton(onClick = { showBatchTools = !showBatchTools }) {
                         Text("Пакетный просмотр")
+                    }
+                }
+                if (onRemoveMany != null && filtered.isNotEmpty()) {
+                    TextButton(onClick = {
+                        removalByModel = showModelIndex
+                        removalRows = CatalogRemoval.rows(entries, filtered, removalByModel)
+                    }, modifier = Modifier.testTag("catalog-manage")) {
+                        Text("Управление")
                     }
                 }
                 TextButton(onClick = { showBackupTools = !showBackupTools }) {
@@ -664,6 +676,10 @@ internal fun GalleryCatalog(
                 TextButton(onClick = { showBatchConfirmation = false }) { Text("Отмена") }
             }
         )
+    }
+    removalRows?.let { rows ->
+        CatalogRemovalDialog(rows, removalByModel, onDismiss = { removalRows = null },
+            onRemove = { urls -> onRemoveMany?.invoke(urls) == true })
     }
     pendingRemoval?.let { entry ->
         AlertDialog(
