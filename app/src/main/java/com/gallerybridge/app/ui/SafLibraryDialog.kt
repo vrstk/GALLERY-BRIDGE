@@ -81,6 +81,7 @@ internal fun LibraryBrowserDialog(
     var grid by remember { mutableStateOf(false) }
     var photo by remember { mutableStateOf<LibraryListing.Entry?>(null) }
     val folderId = trail.lastOrNull()?.id
+    val opened = photo
     LaunchedEffect(folderId, revision) {
         snapshot = null
         failed = false
@@ -94,7 +95,10 @@ internal fun LibraryBrowserDialog(
         }
     }
 
-    Dialog(onDismissRequest = onClose,
+    if (opened != null) {
+        val photos = remember(snapshot) { snapshot?.entries.orEmpty().filter { it.photo } }
+        LibraryFullscreenViewer(photos, opened.id, photoModel, onClose = { photo = null })
+    } else Dialog(onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().padding(12.dp), shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxSize().padding(16.dp),
@@ -123,31 +127,8 @@ internal fun LibraryBrowserDialog(
                         revision++
                     }) { Text("Обновить") }
                 }
-                val selected = photo
                 val result = snapshot
                 when {
-                    selected != null -> {
-                        Text(selected.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        var imageFailed by remember(selected.id) { mutableStateOf(false) }
-                        var model by remember(selected.id) { mutableStateOf<Any?>(null) }
-                        LaunchedEffect(selected.id) {
-                            try {
-                                model = photoModel(selected)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                imageFailed = true
-                            }
-                        }
-                        if (imageFailed) Text("Не удалось открыть фотографию.",
-                            color = MaterialTheme.colorScheme.error)
-                        else if (model == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        else AsyncImage(model = model,
-                            contentDescription = selected.name,
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            contentScale = ContentScale.Fit,
-                            onError = { imageFailed = true })
-                    }
                     failed -> Text("Не удалось прочитать папку. Проверьте доступ и повторите попытку.",
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.testTag("library-error"))

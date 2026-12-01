@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import com.gallerybridge.app.network.LibraryListing
 import com.gallerybridge.app.ui.LibraryBrowserDialog
 import org.junit.Rule
@@ -58,5 +60,30 @@ class LibraryBrowserDialogTest {
         compose.runOnIdle { assertEquals(1, thumbnailCalls) }
         compose.onNodeWithTag("library-thumbnail:photo").performClick()
         compose.runOnIdle { assertEquals("photo", opened) }
+    }
+
+    @Test fun fullscreenMovesBetweenPhotosAndReturnsToFolder() {
+        var opened = ""
+        compose.setContent {
+            MaterialTheme {
+                LibraryBrowserDialog("Models", onClose = {}, load = {
+                    LibraryListing.snapshot(listOf(
+                        LibraryListing.Entry("folder", "Folder", "vnd.android.document/directory", null),
+                        LibraryListing.Entry("a", "A.jpg", "image/jpeg", null),
+                        LibraryListing.Entry("b", "B.jpg", "image/jpeg", null)
+                    ), false)
+                }, photoModel = { entry -> opened = entry.id; "" })
+            }
+        }
+        compose.onNodeWithTag("library-entry:a").performClick()
+        compose.onNodeWithText("1 / 2").assertIsDisplayed()
+        compose.runOnIdle { assertEquals("a", opened) }
+        compose.onNodeWithTag("library-photo-pager").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("2 / 2").assertIsDisplayed()
+        compose.runOnIdle { assertEquals("b", opened) }
+        compose.onNodeWithTag("library-photo-previous").performClick()
+        compose.onNodeWithText("1 / 2").assertIsDisplayed()
+        compose.onNodeWithTag("library-photo-close").performClick()
+        compose.onNodeWithTag("library-entry:a").assertIsDisplayed()
     }
 }
