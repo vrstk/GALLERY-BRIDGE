@@ -115,4 +115,29 @@ class LibraryBrowserDialogTest {
         compose.onNodeWithTag("library-empty").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, requests) }
     }
+
+    @Test fun folderCardsUseNamesWithoutExtraProviderRequests() {
+        var requests = 0
+        compose.setContent {
+            MaterialTheme {
+                LibraryBrowserDialog("Models", onClose = {}, load = { id ->
+                    requests++
+                    LibraryListing.snapshot(if (id == null) listOf(
+                        LibraryListing.Entry("model", "♀️ Example", "vnd.android.document/directory", null),
+                        LibraryListing.Entry("gallery", "🍓 2026-01-31 — Sample", "vnd.android.document/directory", null)
+                    ) else emptyList(), false)
+                }, photoModel = { "" })
+            }
+        }
+        compose.onNodeWithTag("library-entry:model").assertIsDisplayed()
+        compose.onNodeWithText("Example").assertIsDisplayed()
+        compose.onNodeWithText("Sample").assertIsDisplayed()
+        compose.onNodeWithText("Фотогалерея · 2026-01-31").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, requests) }
+        compose.onNodeWithTag("library-entry:gallery").performClick()
+        compose.onNodeWithTag("library-empty").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(2, requests) }
+        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithTag("library-entry:gallery").assertIsDisplayed()
+    }
 }

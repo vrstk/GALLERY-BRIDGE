@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import com.gallerybridge.app.R
+import com.gallerybridge.app.network.LibraryFolderPresentation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -286,12 +289,59 @@ internal fun LibraryBrowserDialog(
 
 @Composable
 private fun LibraryEntryRow(entry: LibraryListing.Entry, onOpen: () -> Unit) {
+    if (entry.folder) {
+        LibraryFolderCard(entry, onOpen)
+        return
+    }
     TextButton(enabled = entry.folder || entry.photo, onClick = onOpen,
         modifier = Modifier.fillMaxWidth().testTag("library-entry:" + entry.id)) {
         Column(Modifier.fillMaxWidth()) {
             Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(if (entry.folder) "Папка" else if (entry.photo) "Фото" else "Другой файл",
                 style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** No folder enumeration or image fetch is triggered by rendering a card. */
+@Composable
+private fun LibraryFolderCard(entry: LibraryListing.Entry, onOpen: () -> Unit) {
+    val card = remember(entry.name) { LibraryFolderPresentation.describe(entry.name) }
+    OutlinedCard(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+            .testTag("library-entry:" + entry.id)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (card.kind == LibraryFolderPresentation.Kind.FOLDER) {
+                        Icon(painterResource(R.drawable.ic_folder), contentDescription = null,
+                            modifier = Modifier.size(24.dp))
+                    } else {
+                        Text(when (card.kind) {
+                            LibraryFolderPresentation.Kind.MODEL -> "♀"
+                            LibraryFolderPresentation.Kind.GALLERY -> "▧"
+                            else -> "▤"
+                        }, style = MaterialTheme.typography.headlineSmall)
+                    }
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall)
+                Text(listOfNotNull(card.kind.label, card.date?.toString()).joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("›", style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
