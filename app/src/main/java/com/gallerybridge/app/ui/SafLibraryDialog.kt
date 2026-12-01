@@ -3,6 +3,10 @@ package com.gallerybridge.app.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -80,8 +84,19 @@ internal fun LibraryBrowserDialog(
     var page by remember { mutableIntStateOf(0) }
     var grid by remember { mutableStateOf(false) }
     var photo by remember { mutableStateOf<LibraryListing.Entry?>(null) }
+    var query by remember { mutableStateOf("") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(LibraryListing.Filter.ALL) }
+    var sort by remember { mutableStateOf(LibraryListing.Sort.NAME_ASC) }
+    val visible = remember(snapshot, query, filter, sort) {
+        snapshot?.let { LibraryListing.view(it, query, filter, sort) }
+    }
     val folderId = trail.lastOrNull()?.id
     val opened = photo
+    val listState = key(folderId, revision, page, query, filter, sort) { rememberLazyListState() }
+    val gridState = key(folderId, revision, page, query, filter, sort) { rememberLazyGridState() }
     LaunchedEffect(folderId, revision) {
         snapshot = null
         failed = false
@@ -96,38 +111,52 @@ internal fun LibraryBrowserDialog(
     }
 
     if (opened != null) {
-        val photos = remember(snapshot) { snapshot?.entries.orEmpty().filter { it.photo } }
+        val photos = remember(visible) { visible?.entries.orEmpty().filter { it.photo } }
         LibraryFullscreenViewer(photos, opened.id, photoModel, onClose = { photo = null })
     } else Dialog(onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().padding(12.dp), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(Modifier.fillMaxSize().padding(4.dp), shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge)
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(trail.lastOrNull()?.name ?: rootName,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("library-folder-title"))
+                    }
                     TextButton(onClick = onClose) { Text("Закрыть") }
                 }
-                Text((listOf(rootName) + trail.map { it.name }).joinToString(" / "),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("Только чтение. Наличие файла у провайдера не подтверждает синхронизацию с облаком.",
-                    style = MaterialTheme.typography.bodySmall)
-                Row {
-                    TextButton(enabled = photo != null || trail.isNotEmpty(), onClick = {
-                        if (photo != null) photo = null else {
-                            snapshot = null
-                            failed = false
-                            trail = trail.dropLast(1)
-                        }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = trail.isNotEmpty(), onClick = {
+                        snapshot = null
+                        failed = false
+                        query = ""
+                        filter = LibraryListing.Filter.ALL
+                        trail = trail.dropLast(1)
                     }) { Text("Назад") }
                     TextButton(onClick = {
-                        photo = null
                         snapshot = null
                         failed = false
                         revision++
                     }) { Text("Обновить") }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { details = !details },
+                        modifier = Modifier.testTag("library-details")) {
+                        Text(if (details) "Скрыть" else "Сведения")
+                    }
                 }
-                val result = snapshot
+                if (details) {
+                    Text((listOf(rootName) + trail.map { it.name }).joinToString(" / "),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("library-full-path"))
+                    Text("Только чтение. Наличие файла у провайдера не подтверждает синхронизацию с облаком.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (gridNotice != null) Text(gridNotice, style = MaterialTheme.typography.bodySmall)
+                }
+                val result = visible
                 when {
                     failed -> Text("Не удалось прочитать папку. Проверьте доступ и повторите попытку.",
                         color = MaterialTheme.colorScheme.error,
@@ -141,21 +170,65 @@ internal fun LibraryBrowserDialog(
                             "Список неполный: провайдер ещё загружает данные или достигнут предел 2000 записей. Обновите список или откройте вложенную папку.",
                             color = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.testTag("library-incomplete"))
-                        if (result.empty) Text("Папка пуста.", Modifier.testTag("library-empty"))
-                        else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Получено записей: ${result.entries.size}", Modifier.weight(1f))
-                                if (thumbnailModel != null) TextButton(
-                                    onClick = { grid = !grid },
-                                    modifier = Modifier.testTag("library-grid-toggle")
-                                ) { Text(if (grid) "Список" else "Сетка") }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${result.entries.size} из ${snapshot?.entries?.size ?: 0}",
+                                Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1)
+                            IconButton(onClick = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) { query = ""; page = 0 }
+                            }, modifier = Modifier.testTag("library-search-toggle")) {
+                                Icon(Icons.Outlined.Search, contentDescription = "Поиск")
                             }
-                            if (grid && gridNotice != null) Text(gridNotice,
-                                style = MaterialTheme.typography.bodySmall)
+                            Box {
+                                TextButton(onClick = { menu = true },
+                                    modifier = Modifier.testTag("library-sort-filter")) {
+                                    Text(if (filter == LibraryListing.Filter.ALL) "Вид" else filter.label)
+                                }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    LibraryListing.Filter.entries.forEach { option ->
+                                        DropdownMenuItem(text = { Text(
+                                            (if (filter == option) "✓ " else "") + option.label) },
+                                            onClick = { filter = option; page = 0; menu = false },
+                                            modifier = Modifier.testTag("library-filter:" + option.name))
+                                    }
+                                    HorizontalDivider()
+                                    LibraryListing.Sort.entries.forEach { option ->
+                                        DropdownMenuItem(text = { Text(
+                                            (if (sort == option) "✓ " else "") + option.label) },
+                                            onClick = { sort = option; page = 0; menu = false },
+                                            modifier = Modifier.testTag("library-sort:" + option.name))
+                                    }
+                                }
+                            }
+                            if (thumbnailModel != null) TextButton(
+                                onClick = {
+                                    grid = !grid
+                                    if (grid && gridNotice != null) details = true
+                                },
+                                modifier = Modifier.testTag("library-grid-toggle")
+                            ) { Text(if (grid) "Список" else "Сетка") }
+                        }
+                        if (searchOpen) OutlinedTextField(
+                            value = query, onValueChange = { query = it; page = 0 },
+                            label = { Text("Поиск по имени") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("library-search")
+                        )
+                        if (result.entries.isEmpty()) {
+                            when {
+                                snapshot?.empty == true -> Text("Папка пуста.", Modifier.testTag("library-empty"))
+                                query.isNotBlank() || filter != LibraryListing.Filter.ALL ->
+                                    Text("Нет совпадений среди полученных записей.",
+                                        Modifier.testTag("library-no-matches"))
+                                else -> Text("Пока нет полученных записей.")
+                            }
+                        } else {
                             val open: (LibraryListing.Entry) -> Unit = { entry ->
                                 if (entry.folder) {
                                     snapshot = null
                                     failed = false
+                                    query = ""
+                                    filter = LibraryListing.Filter.ALL
                                     trail = trail + entry
                                 } else if (entry.photo) photo = entry
                             }
@@ -163,6 +236,7 @@ internal fun LibraryBrowserDialog(
                                 if (grid && thumbnailModel != null) {
                                     LazyVerticalGrid(
                                         columns = GridCells.Adaptive(104.dp),
+                                        state = gridState,
                                         modifier = Modifier.weight(1f).fillMaxWidth().testTag("library-grid"),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -173,7 +247,7 @@ internal fun LibraryBrowserDialog(
                                             else LibraryEntryRow(entry) { open(entry) }
                                         }
                                     }
-                                } else LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("library-list")) {
+                                } else LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("library-list"), state = listState) {
                                     items(result.page(page), key = { it.id }) { entry ->
                                         LibraryEntryRow(entry) { open(entry) }
                                     }

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import com.gallerybridge.app.network.LibraryListing
@@ -85,5 +86,33 @@ class LibraryBrowserDialogTest {
         compose.onNodeWithText("1 / 2").assertIsDisplayed()
         compose.onNodeWithTag("library-photo-close").performClick()
         compose.onNodeWithTag("library-entry:a").assertIsDisplayed()
+    }
+
+    @Test fun localSearchDoesNotReloadProviderAndKeepsEmptyDistinct() {
+        var requests = 0
+        compose.setContent {
+            MaterialTheme {
+                LibraryBrowserDialog("Models", onClose = {}, load = {
+                    requests++
+                    LibraryListing.snapshot(listOf(
+                        LibraryListing.Entry("folder", "Folder", "vnd.android.document/directory", null),
+                        LibraryListing.Entry("a", "Alpha.jpg", "image/jpeg", 12L),
+                        LibraryListing.Entry("b", "Beta.jpg", "image/jpeg", 34L)
+                    ), false)
+                }, photoModel = { "" })
+            }
+        }
+        compose.onNodeWithTag("library-full-path").assertDoesNotExist()
+        compose.onNodeWithTag("library-details").performClick()
+        compose.onNodeWithTag("library-full-path").assertIsDisplayed()
+        compose.onNodeWithTag("library-details").performClick()
+        compose.onNodeWithTag("library-search-toggle").performClick()
+        compose.onNodeWithTag("library-search").performTextReplacement("alpha")
+        compose.onNodeWithTag("library-entry:a").assertIsDisplayed()
+        compose.onNodeWithTag("library-entry:b").assertDoesNotExist()
+        compose.onNodeWithTag("library-search").performTextReplacement("missing")
+        compose.onNodeWithTag("library-no-matches").assertIsDisplayed()
+        compose.onNodeWithTag("library-empty").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, requests) }
     }
 }

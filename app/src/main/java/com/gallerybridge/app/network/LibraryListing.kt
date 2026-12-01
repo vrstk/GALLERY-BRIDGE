@@ -19,6 +19,41 @@ internal object LibraryListing {
         val pages: Int get() = (entries.size + PAGE_SIZE - 1) / PAGE_SIZE
     }
 
+    enum class Filter(val label: String) {
+        ALL("Все файлы"), FOLDERS("Папки"), PHOTOS("Фото")
+    }
+
+    enum class Sort(val label: String) {
+        NAME_ASC("Имя А–Я"), NAME_DESC("Имя Я–А"),
+        SIZE_ASC("Сначала маленькие"), SIZE_DESC("Сначала большие")
+    }
+
+    /** Local view only: no new provider query, no mutation of the original snapshot. */
+    fun view(snapshot: Snapshot, query: String, filter: Filter, sort: Sort): Snapshot {
+        val words = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val name = compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
+        val bySize = compareBy<Entry> { it.bytes == null }
+            .thenComparator { a, b ->
+                val result = (a.bytes ?: 0L).compareTo(b.bytes ?: 0L)
+                if (sort == Sort.SIZE_DESC) -result else result
+            }
+        val comparator = compareByDescending<Entry> { it.folder }.then(
+            when (sort) {
+                Sort.NAME_ASC -> name
+                Sort.NAME_DESC -> name.reversed()
+                Sort.SIZE_ASC, Sort.SIZE_DESC -> bySize.then(name)
+            }
+        ).thenBy { it.id }
+        val entries = snapshot.entries.filter { entry ->
+            (when (filter) {
+                Filter.ALL -> true
+                Filter.FOLDERS -> entry.folder
+                Filter.PHOTOS -> entry.photo
+            }) && words.all { entry.name.contains(it, ignoreCase = true) }
+        }.sortedWith(comparator)
+        return Snapshot(entries, snapshot.incomplete)
+    }
+
     fun snapshot(rows: List<Entry>, providerLoading: Boolean): Snapshot {
         require(rows.size <= LIMIT + 1)
         require(rows.all { it.id.isNotBlank() && it.name.isNotBlank() && it.mime.isNotBlank() })
