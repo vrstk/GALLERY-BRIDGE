@@ -72,12 +72,14 @@ internal fun JustifiedPhotoRow(
     onSelection: (Media, Boolean) -> Unit,
     onAspectRatio: (Media, Float) -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
-        row.photos.forEachIndexed { index, media ->
+    PhotoMosaicRow(
+        entries = row.photos, id = { it.url }, proportions = row.widths,
+        rowWidth = (row.widths.sum() + spacing.value * (row.photos.size - 1)).dp,
+        imageHeight = row.height.dp, spacing = spacing
+    ) { media, modifier, height ->
             val checked = media.url in selected
             Box(
-                Modifier.width(row.widths[index].dp)
-                    .height(row.height.dp)
+                modifier.height(height)
                     .clip(MaterialTheme.shapes.medium)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .border(
@@ -103,7 +105,6 @@ internal fun JustifiedPhotoRow(
                     )
                 }
             }
-        }
     }
 }
 

@@ -276,23 +276,22 @@ internal fun LibraryBrowserDialog(
                                                     LibraryEntryRow(entry) { open(entry) }
                                                 } else if (width > 0f) {
                                                     val layout = LibraryMosaicRows.fit(row, ratios, width)
-                                                    Row(
-                                                        Modifier.width(layout.width.dp),
-                                                        horizontalArrangement = Arrangement.spacedBy(LibraryMosaicRows.GAP.dp)
-                                                    ) {
-                                                        row.entries.forEachIndexed { index, entry ->
-                                                            key(entry.id) {
-                                                                LibraryThumbnail(
-                                                                    entry, thumbnailModel, thumbnailCache,
-                                                                    modifier = Modifier.weight(layout.ratios[index]),
-                                                                    imageHeight = layout.height.dp,
-                                                                    onRatio = { measured ->
-                                                                        if (ratios[entry.id] != measured)
-                                                                            ratios[entry.id] = measured
-                                                                    }
-                                                                ) { open(entry) }
+                                                    PhotoMosaicRow(
+                                                        entries = row.entries, id = { it.id },
+                                                        proportions = layout.ratios,
+                                                        rowWidth = layout.width.dp,
+                                                        imageHeight = layout.height.dp,
+                                                        spacing = LibraryMosaicRows.GAP.dp
+                                                    ) { entry, modifier, height ->
+                                                        LibraryThumbnail(
+                                                            entry, thumbnailModel, thumbnailCache,
+                                                            modifier = modifier,
+                                                            imageHeight = height,
+                                                            onRatio = { measured ->
+                                                                if (ratios[entry.id] != measured)
+                                                                    ratios[entry.id] = measured
                                                             }
-                                                        }
+                                                        ) { open(entry) }
                                                     }
                                                 }
                                             }

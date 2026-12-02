@@ -24,37 +24,28 @@ object JustifiedRows {
         minHeight: Float = 95f,
         maxHeight: Float = 235f
     ): List<Row> {
-        if (photos.isEmpty() || availableWidth <= 1f) return emptyList()
-        val safeGap = spacing.coerceAtLeast(0f)
-        val desiredHeight = targetHeight.coerceAtLeast(48f)
+        if (photos.isEmpty() || !availableWidth.isFinite() || availableWidth <= 1f) return emptyList()
+        val safeGap = spacing.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 5f
+        val desiredHeight = targetHeight.takeIf { it.isFinite() }?.coerceAtLeast(48f) ?: 152f
+        val maximum = maxHeight.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 235f
         val rows = mutableListOf<Row>()
         val pending = mutableListOf<Media>()
         var ratioSum = 0f
 
-        fun ratio(item: Media): Float {
-            val value = aspectRatios[item.url] ?: 0.82f
-            return if (value.isFinite() && value > 0f) value.coerceIn(0.35f, 4.0f) else 0.82f
-        }
+        fun ratio(item: Media): Float = MosaicGeometry.ratio(aspectRatios[item.url])
 
         fun finish(last: Boolean) {
             if (pending.isEmpty()) return
-            val widthForImages = (availableWidth - safeGap * (pending.size - 1)).coerceAtLeast(1f)
-            val idealHeight = widthForImages / ratioSum.coerceAtLeast(0.1f)
-            // An unusually wide photo can require a shorter row to fit.
-            // Prevent sideways clipping instead of enforcing minHeight.
-            val height = if (last) {
-                minOf(desiredHeight, idealHeight).coerceAtLeast(1f)
-            } else {
-                idealHeight.coerceAtMost(maxHeight.coerceAtLeast(1f)).coerceAtLeast(1f)
-            }
-            // Never crop; each tile's ratio determines its width.
-            val widths = pending.map { (ratio(it) * height).coerceAtLeast(1f) }
-            rows += Row(pending.toList(), widths, height)
+            val layout = MosaicGeometry.fit(pending.map(::ratio), availableWidth,
+                safeGap, if (last) desiredHeight else maximum)
+            rows += Row(pending.toList(), layout.widths, layout.height)
             pending.clear()
             ratioSum = 0f
         }
 
         for (photo in photos) {
+            // Avoid a row that cannot fit even its gaps on a narrow viewport.
+            if (pending.isNotEmpty() && safeGap * pending.size >= availableWidth) finish(last = false)
             val nextRatio = ratio(photo)
             pending += photo
             ratioSum += nextRatio

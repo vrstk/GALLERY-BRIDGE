@@ -1,13 +1,13 @@
 package com.gallerybridge.app.network
 
 import kotlin.math.roundToInt
+import com.gallerybridge.app.core.MosaicGeometry
 
 /** Keep row membership stable as thumbnails arrive, to avoid restarting provider reads. */
 internal object LibraryMosaicRows {
     const val GAP = 5f
     private const val TARGET = 132f
     private const val MAX_HEIGHT = 240f
-    private const val ESTIMATE = 0.82f
 
     data class Row(val entries: List<LibraryListing.Entry>, val lastPhotoRow: Boolean = false) {
         val photos: Boolean get() = entries.first().photo
@@ -16,7 +16,8 @@ internal object LibraryMosaicRows {
     data class Layout(val ratios: List<Float>, val height: Float, val width: Float)
 
     fun plan(entries: List<LibraryListing.Entry>, width: Float): List<Row> {
-        val capacity = ((width + GAP) / (TARGET * ESTIMATE + GAP))
+        if (!width.isFinite() || width <= 0f) return emptyList()
+        val capacity = ((width + GAP) / (TARGET * MosaicGeometry.ESTIMATE + GAP))
             .roundToInt().coerceIn(1, 6)
         val rows = mutableListOf<Row>()
         val pending = mutableListOf<LibraryListing.Entry>()
@@ -40,15 +41,8 @@ internal object LibraryMosaicRows {
 
     fun fit(row: Row, measured: Map<String, Float>, width: Float): Layout {
         require(row.photos && width.isFinite() && width > 0f)
-        val ratios = row.entries.map { entry ->
-            measured[entry.id]?.takeIf { it.isFinite() && it > 0f }
-                ?.coerceIn(0.35f, 4f) ?: ESTIMATE
-        }
-        val gapWidth = GAP * (ratios.size - 1)
-        val usable = (width - gapWidth).coerceAtLeast(1f)
-        val sum = ratios.sum()
-        val ideal = usable / sum
-        val height = minOf(ideal, if (row.lastPhotoRow) TARGET else MAX_HEIGHT)
-        return Layout(ratios, height, minOf(width, sum * height + gapWidth))
+        val fitted = MosaicGeometry.fit(row.entries.map { MosaicGeometry.ratio(measured[it.id]) },
+            width, GAP, if (row.lastPhotoRow) TARGET else MAX_HEIGHT)
+        return Layout(fitted.ratios, fitted.height, fitted.width)
     }
 }
