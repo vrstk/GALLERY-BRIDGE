@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
 import com.gallerybridge.app.network.LibraryListing
 import com.gallerybridge.app.ui.LibraryBrowserDialog
 import org.junit.Rule
@@ -220,6 +222,42 @@ class LibraryBrowserDialogTest {
             assertEquals(2, thumbnails)
             assertEquals(2, requests)
         }
+    }
+
+    @Test fun sharedViewerKeepsLibraryReadOnlyAndRetriesActivePhoto() {
+        var attempts = 0
+        compose.setContent {
+            MaterialTheme {
+                LibraryBrowserDialog("Models", onClose = {}, load = {
+                    LibraryListing.snapshot(listOf(
+                        LibraryListing.Entry("photo", "Photo.jpg", "image/jpeg", null),
+                        LibraryListing.Entry("next", "Z.jpg", "image/jpeg", null)
+                    ), false)
+                }, photoModel = {
+                    attempts++
+                    error("Unavailable")
+                })
+            }
+        }
+        compose.onNodeWithTag("library-entry:photo").performClick()
+        compose.onNodeWithTag("library-photo-controls-top").assertIsDisplayed()
+        compose.onNodeWithTag("fullscreen-photo-selection").assertDoesNotExist()
+        compose.onNodeWithTag("library-photo-retry").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(2, attempts) }
+        compose.onNodeWithTag("library-photo-pager").performTouchInput {
+            click(Offset(30f, 160f))
+        }
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("library-photo-controls-top").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("library-photo-pager").performTouchInput {
+            click(Offset(30f, 160f))
+        }
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("library-photo-controls-top").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("library-photo-close").performClick()
+        compose.onNodeWithTag("library-entry:photo").assertIsDisplayed()
     }
 
 }
